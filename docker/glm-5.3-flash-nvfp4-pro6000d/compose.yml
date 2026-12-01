@@ -39,7 +39,7 @@ services:
       - --kv-cache-dtype
       - fp8
       - --max-model-len
-      - "409600"
+      - "1000000"
       - --max-num-seqs
       - "50"
       - --max-num-batched-tokens
