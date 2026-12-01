@@ -1,6 +1,6 @@
 services:
   vllm:
-    image: vllm/vllm-openai:nightly
+    image: vllm/vllm-openai:latest
     restart: unless-stopped
     init: true
     labels:
