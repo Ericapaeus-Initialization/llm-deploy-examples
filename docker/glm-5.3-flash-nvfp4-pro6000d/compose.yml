@@ -44,8 +44,6 @@ services:
       - "50"
       - --max-num-batched-tokens
       - "8192"
-      - --gpu-memory-utilization
-      - "0.95"
       - --tokenizer-mode
       - glm5_next
       - --tool-call-parser
