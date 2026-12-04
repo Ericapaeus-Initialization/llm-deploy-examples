@@ -42,6 +42,8 @@ services:
       - "1000000"
       - --max-num-seqs
       - "50"
+      - --gpu-memory-utilization
+      - "0.95"
       - --max-num-batched-tokens
       - "8192"
       - --tokenizer-mode
