@@ -41,11 +41,11 @@ services:
       - --max-model-len
       - "1000000"
       - --max-num-seqs
-      - "50"
+      - "100"
       - --gpu-memory-utilization
       - "0.95"
       - --max-num-batched-tokens
-      - "8192"
+      - "16384"
       - --tokenizer-mode
       - glm5_next
       - --tool-call-parser
