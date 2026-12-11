@@ -5,6 +5,31 @@
 端口、模型路径、TP8、`max-num-seqs`、`max-num-batched-tokens`、MTP3 均与原配置一致，
 便于对照。同一台机器上先停掉原配置再启动本配置（GPU 与 10669 端口相同）。
 
+## 启动报错 `different quantization schemes ... in_proj_qkvbfg_a`（已知问题）
+
+v0.35.0 加载该检查点时，所有 rank 会在 `layers.0.self_attn.in_proj_qkvbfg_a` 抛出
+`ValueError: Found different quantization schemes for the shards`。
+原因（vllm-project/vllm#72940）：检查点 `quantization_config.ignore` 把遗忘门写成
+`...self_attn.forget_gate.f_a_proj`，而 vLLM 和张量名是 `...self_attn.f_a_proj`，
+融合投影的 f_a 分片因此没被忽略，和其余分片的量化方案不一致。v0.34.0 没有这个问题。
+
+绕过方案：用 `make_config.py` 给 `ignore` 补上扁平写法，生成补丁版 `config.json`，
+由 compose 覆盖挂载到 `/model/config.json`，模型目录不改动。报告人已验证可启动并正常调用
+`glm47` 工具。上游修复是 #73061，截至 2026-12-11 尚未合并，合并并发布后可去掉这一步。
+
+```bash
+python3 make_config.py /data/models/GLM-5.3-Flash-NVFP4 config.json
+```
+
+必须在 `docker compose up -d` 之前生成；否则 Docker 会把不存在的 `./config.json` 创建成目录。
+
+## 已知性能回退风险（待实测）
+
+#72940 同一报告人在 GB300（TP=1）上对比：同样参数下，5 并发 × 1000 token 的聚合吞吐从
+约 1210 tok/s 降到约 815 tok/s（约 -33%），MTP 平均接受长度从 3.0–3.4 降到 2.8–3.1；
+单请求基本持平。原因未定位，上游尚未回复，且这不是 PRO 6000D 上的数据。
+升级后需要用同样流量对比 v0.34.0，不要只看启动成功。
+
 ## 为什么升到 v0.35.0
 
 v0.34.0 缺少 #67717 和 #70068 两个修复，GLM-5.3-Flash + MTP + 前缀缓存可能静默输出
@@ -39,6 +64,7 @@ v0.35.0。该 issue 的环境是 B200 + FP8，没有 PRO 6000D 的报告。
 
 ```bash
 cp ../glm-5.3-flash-nvfp4-pro6000d/.env .env   # 需含 VLLM_API_KEY
+python3 make_config.py /data/models/GLM-5.3-Flash-NVFP4 config.json
 # 先在 ../glm-5.3-flash-nvfp4-pro6000d 里执行 docker compose down
 docker compose up -d
 docker compose logs -f | grep -E "Model loading took|Available KV cache memory|prefix|long.prefill|ERROR"

@@ -16,6 +16,9 @@ services:
       HF_HUB_OFFLINE: "1"
     volumes:
       - /data/models/GLM-5.3-Flash-NVFP4:/model:ro
+      # v0.35.0 无法加载该检查点原始 config.json 的 ignore 列表（vllm-project/vllm#72940）。
+      # 先运行 python3 make_config.py 生成补丁版，再覆盖挂载；模型目录本身不改动。
+      - ./config.json:/model/config.json:ro
       # 镜像换成 Python 3.14 / CUDA 13.2，使用独立卷避免复用旧版编译缓存。
       - compile_cache_v035:/root/.cache
     deploy:
