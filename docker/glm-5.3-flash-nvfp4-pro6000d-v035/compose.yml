@@ -1,0 +1,97 @@
+services:
+  vllm:
+    image: vllm/vllm-openai:v0.35.0
+    restart: unless-stopped
+    init: true
+    labels:
+      glm53-flash-nvfp4-v035-autoheal: "true"
+    network_mode: host
+    ipc: host
+    privileged: true
+    environment:
+      VLLM_API_KEY: ${VLLM_API_KEY:?Set VLLM_API_KEY in .env}
+      SERVER_PORT: "10669"
+      VLLM_ENGINE_READY_TIMEOUT_S: "3600"
+      VLLM_USE_RUST_FRONTEND: "1"
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - /data/models/GLM-5.3-Flash-NVFP4:/model:ro
+      # 镜像换成 Python 3.14 / CUDA 13.2，使用独立卷避免复用旧版编译缓存。
+      - compile_cache_v035:/root/.cache
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    entrypoint: ["vllm"]
+    command:
+      - serve
+      - /model
+      - --served-model-name
+      - glm-5.3-flash
+      - --host
+      - 0.0.0.0
+      - --port
+      - "10669"
+      - --tensor-parallel-size
+      - "8"
+      - --kv-cache-dtype
+      - fp8
+      - --max-model-len
+      - "1000000"
+      - --max-num-seqs
+      - "100"
+      - --gpu-memory-utilization
+      - "0.95"
+      - --max-num-batched-tokens
+      - "16384"
+      - --tokenizer-mode
+      - glm5_next
+      - --tool-call-parser
+      - glm47
+      - --reasoning-parser
+      - glm47
+      - --enable-auto-tool-choice
+      - --enable-prefix-caching
+      # 默认 block 为 1280 token，命中只能落在块边界；64 对齐 mamba 块。
+      # 显式设置后若无法达到该粒度，vLLM 会在启动时报错而不是静默回退。
+      - --prefix-match-unit
+      - "64"
+      # 单个请求每步最多处理 4096 个 prefill token，避免超长 prompt 独占 token 预算让后面的请求排队。
+      # adaptive 会在请求很少时把上限抬到 max-num-batched-tokens 的公平份额，不拖慢单个长请求。
+      - --long-prefill-token-threshold
+      - "4096"
+      - --long-prefill-token-threshold-adaptive
+      # 响应 usage 中带 prompt_tokens_details.cached_tokens，便于逐请求核对缓存命中。
+      - --enable-prompt-tokens-details
+      - --speculative-config
+      - '{"method":"mtp","num_speculative_tokens":3}'
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$$SERVER_PORT/health >/dev/null"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 3600s
+    logging:
+      driver: json-file
+      options:
+        max-size: 100m
+        max-file: "5"
+
+  watchdog:
+    image: willfarrell/autoheal:latest
+    restart: unless-stopped
+    environment:
+      AUTOHEAL_CONTAINER_LABEL: glm53-flash-nvfp4-v035-autoheal
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  compile_cache_v035:
